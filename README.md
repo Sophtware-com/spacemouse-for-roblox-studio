@@ -38,6 +38,8 @@ The helper does not start with Windows. To make it, press Win+R, enter `shell:st
 | V2 | One axis at a time | |
 | V3 | Level horizon on or off | |
 
+Fit, Top, Right, Front and V1 have been checked on a SpaceMouse Enterprise. The others, and the hold actions, follow 3Dconnexion's standard button numbers but are not confirmed yet.
+
 To change a button, press it and read its number at the bottom of the Settings panel, then edit the `BUTTONS` table in `SpaceMouse.lua`.
 
 ## If something is wrong
