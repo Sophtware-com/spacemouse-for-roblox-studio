@@ -79,6 +79,21 @@ local function near(a,b,e) return (a-b).Magnitude<(e or .01) end
 local function check(n,ok) print((ok and "ok   " or "FAIL ")..n) end
 local function P() return camera.CFrame.Position end
 send("d 1")
+do
+ local function all(t,want) for k,x in t do if string.sub(k,1,6)=="invert" and x~=want then return false end end return true end
+ check("defaults: orbit unreversed, fly reversed",all(modeOptions.orbit,false) and all(modeOptions.fly,true))
+ local real,n={CFrame=CFrame.new(0,10,0),Size=v(4,4,4),IsA=function(_,c) return c=="BasePart" end},0
+ local pushes={"350 0 0 0 0 0","0 350 0 0 0 0","0 0 350 0 0 0"}
+ for _,m in pushes do
+  reset() Selection.SelectionChanged:Fire() frames(1) push(m) local d1=(P()-v(0,10,50)).Unit
+  reset() sel={real} Selection.SelectionChanged:Fire() frames(1) push(m) local d2=(P()-v(0,10,50)).Unit
+  if (d1-d2).Magnitude<.2 then n+=1 end
+ end
+ check("defaults: Auto, and a push goes the same way in fly and orbit",n==3 and saved.mode==nil)
+ reset() Selection.SelectionChanged:Fire() frames(1)
+ send("b 103 1") check("V1 goes from Auto to Orbit",saved.mode=="orbit")
+ for k in modeOptions.fly do if string.sub(k,1,6)=="invert" then modeOptions.fly[k]=false end end -- raw directions below
+end
 reset() push("350 0 0 0 0 0") check("orbit: push right, scene goes right (camera left)",P().X<-1 and near(v(0,P().Y,P().Z),v(0,10,50),1))
 reset() push("0 -350 0 0 0 0") check("orbit: push away, scene recedes",P().Z>51)
 reset() push("0 0 -350 0 0 0") check("orbit: lift, scene rises (camera drops)",P().Y<9)

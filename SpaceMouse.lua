@@ -36,7 +36,7 @@ local options = {
 	enabled = true,
 	-- "orbit" moves the scene like Fusion, "fly" moves the camera, and "auto"
 	-- orbits when something in the 3D view is selected and flies otherwise.
-	mode = "orbit",
+	mode = "auto",
 	levelHorizon = true,
 	lockRotation = false,
 	dominantAxis = false,
@@ -47,13 +47,14 @@ end
 local MODE_NAMES = { orbit = "Orbit", fly = "Fly", auto = "Auto" }
 local NEXT_MODE = { orbit = "fly", fly = "auto", auto = "orbit" }
 if not MODE_NAMES[options.mode] then
-	options.mode = "orbit"
+	options.mode = "auto"
 end
 
--- Kept separately for each mode, because the same push looks opposite in the two.
-local modeOptions = { orbit = {}, fly = {} }
-for key, default in
-	{
+-- Kept separately for each mode. Unreversed, Orbit moves the scene and Fly moves
+-- the camera, so the same push looks opposite. Fly starts reversed to match Orbit,
+-- which keeps the puck feeling the same when Auto switches between them.
+local MODE_DEFAULTS = {
+	orbit = {
 		speed = 1,
 		turnSpeed = 1,
 		invertX = false,
@@ -62,12 +63,23 @@ for key, default in
 		invertPitch = false,
 		invertYaw = false,
 		invertRoll = false,
-	}
-do
-	-- Version 1 saved one value for both modes; start from it.
-	local shared = load(key, default)
-	for mode, values in modeOptions do
-		values[key] = load(mode .. "_" .. key, shared)
+	},
+	fly = {
+		speed = 1,
+		turnSpeed = 1,
+		invertX = true,
+		invertY = true,
+		invertZ = true,
+		invertPitch = true,
+		invertYaw = true,
+		invertRoll = true,
+	},
+}
+local modeOptions = { orbit = {}, fly = {} }
+for mode, defaults in MODE_DEFAULTS do
+	for key, default in defaults do
+		-- Version 1 saved one value for both modes; use it if it is there.
+		modeOptions[mode][key] = load(mode .. "_" .. key, load(key, default))
 	end
 end
 

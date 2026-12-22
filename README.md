@@ -2,9 +2,9 @@
 
 Fly the Roblox Studio editor camera with a 3Dconnexion SpaceMouse, in the style of Fusion or Blender.
 
-- **Orbit mode:** the scene follows the puck, turning around your selection or whatever is in the middle of the view.
-- **Fly mode:** the camera follows the puck.
-- **Auto mode:** orbits when something in the 3D view is selected and flies when nothing is.
+- **Auto mode (the default):** orbits when something in the 3D view is selected and flies when nothing is.
+- **Orbit mode:** circles your selection, or whatever is in the middle of the view.
+- **Fly mode:** moves and turns you freely, without circling anything.
 - Speed settings, a level horizon, one axis at a time, and a reverse switch for every direction.
 - Orbit and Fly each remember their own speeds and reverse switches.
 - Runs alongside the official 3Dconnexion driver. No admin rights needed.
@@ -31,7 +31,7 @@ The helper does not start with Windows. To make it, press Win+R, enter `shell:st
 - **On / Off** turns the SpaceMouse on or off in Studio. A short note at the top of the view says which.
 - **Settings** opens the panel. The first group of settings belongs to the current mode and changes when you switch modes. The last group applies to both.
 - In Auto, the panel shows whichever mode the selection picked. If you select or deselect something while pushing the puck, the mode changes after you let go.
-- In Orbit the scene moves and in Fly you do, so the same push looks opposite. That is why each mode has its own reverse switches.
+- Out of the box, the scene follows the puck in every mode, so a push looks the same when Auto switches. If you would rather steer the camera in Fly, turn off the six reverse switches under **Fly settings**.
 
 ## Buttons
 
