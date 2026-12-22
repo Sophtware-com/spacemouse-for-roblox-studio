@@ -173,6 +173,14 @@ local function releasePuck()
 	table.clear(pressedAt)
 end
 
+-- Also drops the smoothed motion, so none of it carries on in another mode.
+local function stopPuck()
+	releasePuck()
+	for i = 1, 6 do
+		current[i] = 0
+	end
+end
+
 -- Selection and pivot --------------------------------------------------------
 
 local function selectionBounds()
@@ -229,7 +237,35 @@ local function findPivot(camera)
 	return hit and hit.Position or cf.Position + cf.LookVector * lastDistance
 end
 
-local somethingSelected = selectionBounds() ~= nil
+-- Whether selectionBounds() would find anything. Runs on every selection change,
+-- so it stops at the first match instead of measuring every part.
+local function isSpatial(instance)
+	if instance:IsA("Terrain") or instance:IsA("Camera") or instance == workspace then
+		return false
+	elseif instance:IsA("BasePart") or instance:IsA("Attachment") then
+		return true
+	elseif instance:IsA("Model") then
+		return instance:FindFirstChildWhichIsA("BasePart", true) ~= nil
+	elseif instance:IsA("Folder") then
+		for _, child in instance:GetChildren() do
+			if isSpatial(child) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function hasSpatialSelection()
+	for _, instance in Selection:Get() do
+		if isSpatial(instance) then
+			return true
+		end
+	end
+	return false
+end
+
+local somethingSelected = hasSpatialSelection()
 local moving = false -- the puck is moving the camera right now
 
 local function updateActiveMode()
@@ -245,7 +281,7 @@ end
 
 Selection.SelectionChanged:Connect(function()
 	pivot = nil
-	somethingSelected = selectionBounds() ~= nil
+	somethingSelected = hasSpatialSelection()
 	-- Switching mid-push would reverse the motion, so step() waits for the puck to rest.
 	if not moving then
 		updateActiveMode()
@@ -361,7 +397,7 @@ local toggleDominant = toggle("dominantAxis", "One axis at a time")
 
 local function toggleMode()
 	pivot = nil
-	releasePuck() -- the next report reads the new mode's Reverse switches
+	stopPuck() -- the next report reads the new mode's Reverse switches
 	options.mode = NEXT_MODE[options.mode]
 	updateActiveMode()
 	set("mode", options.mode)
@@ -744,11 +780,9 @@ end
 togglePower = function()
 	if options.enabled then
 		disconnect()
+		stopPuck()
 		viewMove = nil
 		moving = false
-		for i = 1, 6 do
-			current[i] = 0
-		end
 		setStatus("Off")
 	else
 		setStatus("Waiting for the SpaceMouse bridge")

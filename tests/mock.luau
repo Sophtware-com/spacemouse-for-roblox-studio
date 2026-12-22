@@ -130,4 +130,9 @@ reset() pick({folder}) push("0 0 0 0 0 350") check("auto: selecting something wi
 reset() send("m 0 0 0 0 0 350") frames(10) sel={part} Selection.SelectionChanged:Fire() frames(20) check("auto: selecting mid-push keeps flying",near(P(),v(0,10,50),1e-6))
 send("m 0 0 0 0 0 0") frames(60) check("auto: switches once the puck rests",text("Orbit settings (Auto picked this)"))
 send("b 103 1") check("V1 goes back to Orbit",saved.mode=="orbit" and text("Orbit settings"))
+reset() pick({}) send("m 0 -350 0 0 0 0") frames(20) send("b 103 1") q=P() frames(10) check("switching mode mid-push leaves no kick",near(P(),q,1e-9))
+while saved.mode~="auto" do send("b 103 1") end
+local model={IsA=function(_,c) return c=="Model" end,FindFirstChildWhichIsA=function() return part end}
+folder.GetChildren=function() return {model} end
+pick({folder}) check("auto: folder holding a model counts as a selection",text("Orbit settings (Auto picked this)"))
 for _,o in created do if o.ClassName=="TextButton" then o.Activated:Fire() end end check("every panel button runs",true)
