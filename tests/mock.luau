@@ -36,16 +36,18 @@ CFrame.fromAxisAngle=function(k,a) k=k.Unit local function r(q) return q*math.co
 local function signal() local s={list={}} function s:Connect(f) table.insert(s.list,f) return {Disconnect=function() end} end
  function s:Fire(...) for _,f in s.list do f(...) end end return s end
 local any; any=setmetatable({},{__index=function() return any end,__call=function() return any end})
-local UDim2={new=function() return any end,fromScale=function() return any end}
+local UDim2={new=function() return any end,fromScale=function() return any end,fromOffset=function() return any end}
+local Vector2={new=function() return any end}
+local Color3={new=function() return any end,fromRGB=function() return any end}
 local UDim={new=function() return any end}
 local Enum={}; setmetatable(Enum,{__index=function(t,k) local e=setmetatable({},{__index=function(u,n) local i={k.."."..n} rawset(u,n,i) return i end}) rawset(t,k,e) return e end})
 local DockWidgetPluginGuiInfo={new=function() return any end}
 local created={}
-local Instance={new=function(c) local o={ClassName=c,Activated=signal()} table.insert(created,o) return o end}
+local Instance={new=function(c) local o={ClassName=c,Activated=signal(),Destroy=function() end} table.insert(created,o) return o end}
 local clock=0
 local os={clock=function() return clock end}
 local spawned
-local task={spawn=function(f) spawned=coroutine.create(f) assert(coroutine.resume(spawned)) end,wait=function() coroutine.yield() end}
+local task={spawn=function(f) spawned=coroutine.create(f) assert(coroutine.resume(spawned)) end,wait=function() coroutine.yield() end,delay=function() end}
 local camera={FieldOfView=70}
 local hit=nil
 local workspace={CurrentCamera=camera,Raycast=function() return hit end}
@@ -54,10 +56,10 @@ local Selection={Get=function() return sel end,SelectionChanged=signal()}
 local RunService={IsRunning=function() return false end,RenderStepped=signal()}
 local sock
 local HttpService={CreateWebStreamClient=function() sock={MessageReceived=signal(),Error=signal(),Closed=signal(),ConnectionState=Enum.WebStreamClientState.Open,Close=function() end} return sock end}
-local game={GetService=function(_,n) return ({HttpService=HttpService,RunService=RunService,Selection=Selection})[n] end}
+local game={GetService=function(_,n) return ({HttpService=HttpService,RunService=RunService,CoreGui={},Selection=Selection})[n] end}
 local studio={Theme={GetColor=function(_,x) assert(x) return x end},ThemeChanged=signal()}
 local settings=function() return {Studio=studio} end
-local saved={}
+local saved={speed=2}
 local function tb() return {Click=signal(),SetActive=function() end} end
 local power=tb()
 local first=true
@@ -66,7 +68,9 @@ local plugin={GetSetting=function(_,k) return saved[k] end,SetSetting=function(_
  CreateDockWidgetPluginGui=function() return {Enabled=false,GetPropertyChangedSignal=function() return signal() end} end}
 do
 --PLUGIN--
+_G.t={modeOptions,setModeOption}
 end
+local modeOptions,setModeOption=_G.t[1],_G.t[2]
 local function reset() camera.CFrame=CFrame.lookAt(v(0,10,50),v(0,10,0)) hit={Position=v(0,10,0)} sel={} end
 local function frames(n) for _=1,n do clock+=1/60 RunService.RenderStepped:Fire(1/60) end end
 local function send(m) sock.MessageReceived:Fire(m) end
@@ -100,4 +104,17 @@ send("b 999 1") check("unknown button ignored",true)
 reset() send("m 350 0 0 0 0 0") frames(5) sock.Closed:Fire() frames(60) local q=P() frames(30) check("lost connection stops the camera",near(P(),q,1e-9))
 coroutine.resume(spawned) check("reconnects",sock~=nil and #sock.Closed.list==1)
 power.Click:Fire() send("m 350 0 0 0 0 0") q=P() frames(10) check("off ignores the puck",near(P(),q,1e-9))
+power.Click:Fire()
+local function text(t) for _,o in created do if o.Text==t then return true end end return false end
+check("turning on says so",text("SpaceMouse on"))
+check("both modes start from the old shared speed",modeOptions.orbit.speed==2 and modeOptions.fly.speed==2)
+coroutine.resume(spawned) send("d 1")
+if saved.mode~="orbit" then send("b 103 1") end
+setModeOption("invertX",true) setModeOption("speed",1)
+check("changes are saved for one mode only",saved["orbit_invertX"]==true and saved["fly_invertX"]==nil and modeOptions.fly.invertX==false and modeOptions.fly.speed==2)
+check("panel names the mode",text("Orbit settings"))
+reset() push("350 0 0 0 0 0") check("orbit reverse applies in orbit",P().X>1)
+send("b 103 1") check("V1 switches the panel and shows a note",text("Fly settings") and text("Fly mode"))
+reset() push("350 0 0 0 0 0") check("orbit reverse does not touch fly",P().X>1)
+setModeOption("invertX",true) reset() push("350 0 0 0 0 0") check("fly reverse applies in fly",P().X<-1)
 for _,o in created do if o.ClassName=="TextButton" then o.Activated:Fire() end end check("every panel button runs",true)

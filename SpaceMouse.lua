@@ -3,6 +3,7 @@
 -- Flies the editor camera from a 3Dconnexion SpaceMouse. Needs spacemouse_bridge.py
 -- running on this PC, which reads the device and streams it to this plugin.
 
+local CoreGui = game:GetService("CoreGui")
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local Selection = game:GetService("Selection")
@@ -25,25 +26,44 @@ local VIEW_TIME = 0.2
 
 -- Settings -------------------------------------------------------------------
 
+local function load(name, default)
+	local saved = plugin:GetSetting(name)
+	return if type(saved) == type(default) then saved else default
+end
+
+-- Shared by both modes.
 local options = {
 	enabled = true,
 	mode = "orbit", -- "orbit" moves the scene like Fusion, "fly" moves the camera
-	speed = 1,
-	turnSpeed = 1,
 	levelHorizon = true,
 	lockRotation = false,
 	dominantAxis = false,
-	invertX = false,
-	invertY = false,
-	invertZ = false,
-	invertPitch = false,
-	invertYaw = false,
-	invertRoll = false,
 }
 for key, default in options do
-	local saved = plugin:GetSetting(key)
-	if type(saved) == type(default) then
-		options[key] = saved
+	options[key] = load(key, default)
+end
+if options.mode ~= "fly" then
+	options.mode = "orbit"
+end
+
+-- Kept separately for each mode, because the same push looks opposite in the two.
+local modeOptions = { orbit = {}, fly = {} }
+for key, default in
+	{
+		speed = 1,
+		turnSpeed = 1,
+		invertX = false,
+		invertY = false,
+		invertZ = false,
+		invertPitch = false,
+		invertYaw = false,
+		invertRoll = false,
+	}
+do
+	-- Version 1 saved one value for both modes; start from it.
+	local shared = load(key, default)
+	for mode, values in modeOptions do
+		values[key] = load(mode .. "_" .. key, shared)
 	end
 end
 
@@ -52,6 +72,51 @@ local function set(key, value)
 	options[key] = value
 	plugin:SetSetting(key, value)
 	refreshPanel()
+end
+
+local function modeOption(key)
+	return modeOptions[options.mode][key]
+end
+
+local function setModeOption(key, value)
+	modeOptions[options.mode][key] = value
+	plugin:SetSetting(options.mode .. "_" .. key, value)
+	refreshPanel()
+end
+
+local MODE_NAMES = { orbit = "Orbit", fly = "Fly" }
+
+-- On-screen note -------------------------------------------------------------
+
+local noteGui = Instance.new("ScreenGui")
+noteGui.Name = "SpaceMouseNote"
+noteGui.Archivable = false
+noteGui.Enabled = false
+
+local noteLabel = Instance.new("TextLabel")
+noteLabel.AnchorPoint = Vector2.new(0.5, 0)
+noteLabel.Position = UDim2.new(0.5, 0, 0, 24)
+noteLabel.Size = UDim2.fromOffset(240, 36)
+noteLabel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+noteLabel.BackgroundTransparency = 0.2
+noteLabel.BorderSizePixel = 0
+noteLabel.TextColor3 = Color3.new(1, 1, 1)
+noteLabel.Font = Enum.Font.SourceSansSemibold
+noteLabel.TextSize = 20
+noteLabel.Parent = noteGui
+noteGui.Parent = CoreGui
+
+local noteCount = 0
+local function showNote(text)
+	noteCount += 1
+	local this = noteCount
+	noteLabel.Text = text
+	noteGui.Enabled = true
+	task.delay(1.5, function()
+		if noteCount == this then
+			noteGui.Enabled = false
+		end
+	end)
 end
 
 -- Input ----------------------------------------------------------------------
@@ -72,17 +137,17 @@ end
 -- The device reports x right, y toward you, z down, and turns about those axes.
 -- Studio's camera uses x right, y up, z toward you.
 local function setPuck(x, y, z, rx, ry, rz)
-	local s = options
+	local s = modeOptions[options.mode]
 	target[1] = shape(x) * (s.invertX and -1 or 1)
 	target[2] = -shape(z) * (s.invertY and -1 or 1)
 	target[3] = shape(y) * (s.invertZ and -1 or 1)
 	target[4] = shape(rx) * (s.invertPitch and -1 or 1)
 	target[5] = -shape(rz) * (s.invertYaw and -1 or 1)
 	target[6] = shape(ry) * (s.invertRoll and -1 or 1)
-	if s.lockRotation then
+	if options.lockRotation then
 		target[4], target[5], target[6] = 0, 0, 0
 	end
-	if s.dominantAxis then
+	if options.dominantAxis then
 		local best = 1
 		for i = 2, 6 do
 			if math.abs(target[i]) > math.abs(target[best]) then
@@ -198,17 +263,17 @@ end
 local function applyMotion(camera, dt)
 	local cf = camera.CFrame
 	local slide = cf:VectorToWorldSpace(Vector3.new(current[1], current[2], current[3]))
-	local turnStep = TURN_SPEED * options.turnSpeed * dt
+	local turnStep = TURN_SPEED * modeOption("turnSpeed") * dt
 	local pitch, yaw, roll = current[4] * turnStep, current[5] * turnStep, current[6] * turnStep
 
 	if options.mode == "fly" then
-		local position = cf.Position + slide * FLY_SPEED * options.speed * dt
+		local position = cf.Position + slide * FLY_SPEED * modeOption("speed") * dt
 		cf = CFrame.new(position) * turn(cf, pitch, yaw, roll) * cf.Rotation
 	else
 		-- The scene follows the puck, so the camera does the opposite.
 		pivot = pivot or findPivot(camera)
 		local distance = math.max((cf.Position - pivot).Magnitude, 2)
-		cf = cf - slide * ORBIT_PAN * distance * options.speed * dt
+		cf = cf - slide * ORBIT_PAN * distance * modeOption("speed") * dt
 		local around = CFrame.new(pivot) * turn(cf, -pitch, -yaw, -roll) * CFrame.new(-pivot)
 		cf = around * cf
 	end
@@ -260,15 +325,22 @@ end
 
 -- Buttons --------------------------------------------------------------------
 
-local function toggle(key)
+local function toggle(key, name)
 	return function()
 		set(key, not options[key])
+		showNote(name .. (if options[key] then ": on" else ": off"))
 	end
 end
 
+local toggleHorizon = toggle("levelHorizon", "Keep horizon level")
+local toggleLock = toggle("lockRotation", "Lock rotation")
+local toggleDominant = toggle("dominantAxis", "One axis at a time")
+
 local function toggleMode()
 	pivot = nil
+	releasePuck() -- the next report reads the new mode's Reverse switches
 	set("mode", if options.mode == "orbit" then "fly" else "orbit")
+	showNote(MODE_NAMES[options.mode] .. " mode")
 end
 
 local FORWARD = Vector3.new(0, 0, -1) -- the way a part's Front face points
@@ -292,10 +364,10 @@ local BUTTONS = {
 		hold = function() viewFrom(-FORWARD) end,
 	},
 	[11] = { name = "Iso", tap = function() viewFrom(Vector3.new(1, 1, -1)) end },
-	[27] = { name = "Lock rotation", tap = toggle("lockRotation") },
+	[27] = { name = "Lock rotation", tap = toggleLock },
 	[103] = { name = "V1", tap = toggleMode },
-	[104] = { name = "V2", tap = toggle("dominantAxis") },
-	[105] = { name = "V3", tap = toggle("levelHorizon") },
+	[104] = { name = "V2", tap = toggleDominant },
+	[105] = { name = "V3", tap = toggleHorizon },
 }
 
 local lastButton = nil
@@ -451,14 +523,14 @@ end
 -- Panel ----------------------------------------------------------------------
 
 local toolbar = plugin:CreateToolbar("SpaceMouse")
-local powerButton = toolbar:CreateButton("SpaceMouseToggle", "Turn the SpaceMouse on or off", "", "SpaceMouse")
+local powerButton = toolbar:CreateButton("SpaceMouseToggle", "Turn the SpaceMouse on or off", "", "On / Off")
 local panelButton = toolbar:CreateButton("SpaceMouseSettings", "Show SpaceMouse settings", "", "Settings")
 powerButton.ClickableWhenViewportHidden = true
 panelButton.ClickableWhenViewportHidden = true
 
 local panel = plugin:CreateDockWidgetPluginGui(
 	"SpaceMouseSettings",
-	DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, false, 280, 470, 240, 200)
+	DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, false, 280, 580, 240, 200)
 )
 panel.Title = "SpaceMouse"
 
@@ -550,10 +622,22 @@ local function valueRow(text, getText, onClick)
 	end)
 end
 
-local function toggleRow(text, key)
+local function onOff(value)
+	return if value then "On" else "Off"
+end
+
+local function toggleRow(text, key, onClick)
 	valueRow(text, function()
-		return if options[key] then "On" else "Off"
-	end, toggle(key))
+		return onOff(options[key])
+	end, onClick)
+end
+
+local function modeToggleRow(text, key)
+	valueRow(text, function()
+		return onOff(modeOption(key))
+	end, function()
+		setModeOption(key, not modeOption(key))
+	end)
 end
 
 local function speedRow(text, key)
@@ -563,31 +647,53 @@ local function speedRow(text, key)
 	value.TextXAlignment = Enum.TextXAlignment.Center
 	local function change(factor)
 		return function()
-			set(key, math.clamp(math.round(options[key] * factor * 100) / 100, 0.1, 10))
+			setModeOption(key, math.clamp(math.round(modeOption(key) * factor * 100) / 100, 0.1, 10))
 		end
 	end
 	button(frame, UDim2.new(0.12, 0, 1, 0), UDim2.fromScale(0.55, 0), change(1 / 1.25)).Text = "-"
 	button(frame, UDim2.new(0.12, 0, 1, 0), UDim2.fromScale(0.88, 0), change(1.25)).Text = "+"
 	table.insert(refreshers, function()
-		value.Text = string.format("%d%%", math.round(options[key] * 100))
+		value.Text = string.format("%d%%", math.round(modeOption(key) * 100))
 	end)
 end
 
+local function heading(getText)
+	local object = label(row(30), "", UDim2.fromScale(1, 1))
+	object.Font = Enum.Font.SourceSansBold
+	object.TextYAlignment = Enum.TextYAlignment.Bottom
+	table.insert(refreshers, function()
+		object.Text = getText()
+	end)
+end
+
+local togglePower -- set below, once connecting is defined
+
 local statusLabel = label(row(40), "", UDim2.fromScale(1, 1))
+toggleRow("SpaceMouse", "enabled", function()
+	togglePower()
+end)
 valueRow("Mode", function()
-	return if options.mode == "orbit" then "Orbit" else "Fly"
+	return MODE_NAMES[options.mode]
 end, toggleMode)
+
+heading(function()
+	return MODE_NAMES[options.mode] .. " settings"
+end)
 speedRow("Move speed", "speed")
 speedRow("Turn speed", "turnSpeed")
-toggleRow("Keep horizon level", "levelHorizon")
-toggleRow("Lock rotation", "lockRotation")
-toggleRow("One axis at a time", "dominantAxis")
-toggleRow("Reverse left / right", "invertX")
-toggleRow("Reverse up / down", "invertY")
-toggleRow("Reverse forward / back", "invertZ")
-toggleRow("Reverse tilt", "invertPitch")
-toggleRow("Reverse twist", "invertYaw")
-toggleRow("Reverse roll", "invertRoll")
+modeToggleRow("Reverse left / right", "invertX")
+modeToggleRow("Reverse up / down", "invertY")
+modeToggleRow("Reverse forward / back", "invertZ")
+modeToggleRow("Reverse tilt", "invertPitch")
+modeToggleRow("Reverse twist", "invertYaw")
+modeToggleRow("Reverse roll", "invertRoll")
+
+heading(function()
+	return "Settings for both modes"
+end)
+toggleRow("Keep horizon level", "levelHorizon", toggleHorizon)
+toggleRow("Lock rotation", "lockRotation", toggleLock)
+toggleRow("One axis at a time", "dominantAxis", toggleDominant)
 local buttonLabel = label(row(), "", UDim2.fromScale(1, 1))
 
 refreshPanel = function()
@@ -608,7 +714,7 @@ end
 
 -- Start ----------------------------------------------------------------------
 
-powerButton.Click:Connect(function()
+togglePower = function()
 	if options.enabled then
 		disconnect()
 		viewMove = nil
@@ -617,7 +723,9 @@ powerButton.Click:Connect(function()
 		setStatus("Waiting for the SpaceMouse bridge")
 	end
 	set("enabled", not options.enabled)
-end)
+	showNote(if options.enabled then "SpaceMouse on" else "SpaceMouse off")
+end
+powerButton.Click:Connect(togglePower)
 
 panelButton.Click:Connect(function()
 	panel.Enabled = not panel.Enabled
@@ -633,6 +741,7 @@ local stepConnection = RunService.RenderStepped:Connect(step)
 plugin.Unloading:Connect(function()
 	unloading = true
 	stepConnection:Disconnect()
+	noteGui:Destroy()
 	disconnect()
 end)
 
