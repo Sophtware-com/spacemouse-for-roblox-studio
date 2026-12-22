@@ -34,7 +34,9 @@ end
 -- Shared by both modes.
 local options = {
 	enabled = true,
-	mode = "orbit", -- "orbit" moves the scene like Fusion, "fly" moves the camera
+	-- "orbit" moves the scene like Fusion, "fly" moves the camera, and "auto"
+	-- orbits when something in the 3D view is selected and flies otherwise.
+	mode = "orbit",
 	levelHorizon = true,
 	lockRotation = false,
 	dominantAxis = false,
@@ -42,7 +44,9 @@ local options = {
 for key, default in options do
 	options[key] = load(key, default)
 end
-if options.mode ~= "fly" then
+local MODE_NAMES = { orbit = "Orbit", fly = "Fly", auto = "Auto" }
+local NEXT_MODE = { orbit = "fly", fly = "auto", auto = "orbit" }
+if not MODE_NAMES[options.mode] then
 	options.mode = "orbit"
 end
 
@@ -74,17 +78,17 @@ local function set(key, value)
 	refreshPanel()
 end
 
+local activeMode = if options.mode == "fly" then "fly" else "orbit" -- never "auto"
+
 local function modeOption(key)
-	return modeOptions[options.mode][key]
+	return modeOptions[activeMode][key]
 end
 
 local function setModeOption(key, value)
-	modeOptions[options.mode][key] = value
-	plugin:SetSetting(options.mode .. "_" .. key, value)
+	modeOptions[activeMode][key] = value
+	plugin:SetSetting(activeMode .. "_" .. key, value)
 	refreshPanel()
 end
-
-local MODE_NAMES = { orbit = "Orbit", fly = "Fly" }
 
 -- On-screen note -------------------------------------------------------------
 
@@ -137,7 +141,7 @@ end
 -- The device reports x right, y toward you, z down, and turns about those axes.
 -- Studio's camera uses x right, y up, z toward you.
 local function setPuck(x, y, z, rx, ry, rz)
-	local s = modeOptions[options.mode]
+	local s = modeOptions[activeMode]
 	target[1] = shape(x) * (s.invertX and -1 or 1)
 	target[2] = -shape(z) * (s.invertY and -1 or 1)
 	target[3] = shape(y) * (s.invertZ and -1 or 1)
@@ -225,8 +229,27 @@ local function findPivot(camera)
 	return hit and hit.Position or cf.Position + cf.LookVector * lastDistance
 end
 
+local somethingSelected = selectionBounds() ~= nil
+local moving = false -- the puck is moving the camera right now
+
+local function updateActiveMode()
+	local wanted = options.mode
+	if wanted == "auto" then
+		wanted = if somethingSelected then "orbit" else "fly"
+	end
+	if wanted ~= activeMode then
+		activeMode = wanted
+		refreshPanel()
+	end
+end
+
 Selection.SelectionChanged:Connect(function()
 	pivot = nil
+	somethingSelected = selectionBounds() ~= nil
+	-- Switching mid-push would reverse the motion, so step() waits for the puck to rest.
+	if not moving then
+		updateActiveMode()
+	end
 end)
 
 -- Camera ---------------------------------------------------------------------
@@ -266,7 +289,7 @@ local function applyMotion(camera, dt)
 	local turnStep = TURN_SPEED * modeOption("turnSpeed") * dt
 	local pitch, yaw, roll = current[4] * turnStep, current[5] * turnStep, current[6] * turnStep
 
-	if options.mode == "fly" then
+	if activeMode == "fly" then
 		local position = cf.Position + slide * FLY_SPEED * modeOption("speed") * dt
 		cf = CFrame.new(position) * turn(cf, pitch, yaw, roll) * cf.Rotation
 	else
@@ -339,7 +362,9 @@ local toggleDominant = toggle("dominantAxis", "One axis at a time")
 local function toggleMode()
 	pivot = nil
 	releasePuck() -- the next report reads the new mode's Reverse switches
-	set("mode", if options.mode == "orbit" then "fly" else "orbit")
+	options.mode = NEXT_MODE[options.mode]
+	updateActiveMode()
+	set("mode", options.mode)
 	showNote(MODE_NAMES[options.mode] .. " mode")
 end
 
@@ -410,7 +435,7 @@ local function step(dt)
 	end
 
 	local blend = 1 - math.exp(-dt / SMOOTHING)
-	local moving = false
+	moving = false
 	for i = 1, 6 do
 		current[i] += (target[i] - current[i]) * blend
 		if target[i] == 0 and math.abs(current[i]) < 0.0005 then
@@ -424,6 +449,7 @@ local function step(dt)
 		applyMotion(camera, dt)
 	else
 		pivot = nil
+		updateActiveMode()
 		if viewMove then
 			viewMove.time += dt
 			local t = math.min(viewMove.time / VIEW_TIME, 1)
@@ -677,7 +703,8 @@ valueRow("Mode", function()
 end, toggleMode)
 
 heading(function()
-	return MODE_NAMES[options.mode] .. " settings"
+	local suffix = if options.mode == "auto" then " settings (Auto picked this)" else " settings"
+	return MODE_NAMES[activeMode] .. suffix
 end)
 speedRow("Move speed", "speed")
 speedRow("Turn speed", "turnSpeed")
@@ -718,6 +745,10 @@ togglePower = function()
 	if options.enabled then
 		disconnect()
 		viewMove = nil
+		moving = false
+		for i = 1, 6 do
+			current[i] = 0
+		end
 		setStatus("Off")
 	else
 		setStatus("Waiting for the SpaceMouse bridge")
@@ -748,5 +779,6 @@ end)
 if options.enabled then
 	status = "Waiting for the SpaceMouse bridge"
 end
+updateActiveMode()
 refreshPanel()
 task.spawn(keepConnected)

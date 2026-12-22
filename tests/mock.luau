@@ -109,7 +109,7 @@ local function text(t) for _,o in created do if o.Text==t then return true end e
 check("turning on says so",text("SpaceMouse on"))
 check("both modes start from the old shared speed",modeOptions.orbit.speed==2 and modeOptions.fly.speed==2)
 coroutine.resume(spawned) send("d 1")
-if saved.mode~="orbit" then send("b 103 1") end
+while saved.mode~="orbit" do send("b 103 1") end
 setModeOption("invertX",true) setModeOption("speed",1)
 check("changes are saved for one mode only",saved["orbit_invertX"]==true and saved["fly_invertX"]==nil and modeOptions.fly.invertX==false and modeOptions.fly.speed==2)
 check("panel names the mode",text("Orbit settings"))
@@ -117,4 +117,17 @@ reset() push("350 0 0 0 0 0") check("orbit reverse applies in orbit",P().X>1)
 send("b 103 1") check("V1 switches the panel and shows a note",text("Fly settings") and text("Fly mode"))
 reset() push("350 0 0 0 0 0") check("orbit reverse does not touch fly",P().X>1)
 setModeOption("invertX",true) reset() push("350 0 0 0 0 0") check("fly reverse applies in fly",P().X<-1)
+-- Auto: currently fly, with fly's left/right reversed and orbit's reversed too
+setModeOption("invertX",false)
+local part={CFrame=CFrame.new(0,10,0),Size=v(4,4,4),IsA=function(_,c) return c=="BasePart" end}
+local folder={IsA=function(_,c) return c=="Folder" end,GetChildren=function() return {} end}
+local function pick(list) sel=list Selection.SelectionChanged:Fire() frames(1) end
+reset() pick({}) send("b 103 1") check("V1 reaches Auto after Fly",saved.mode=="auto" and text("Auto mode") and text("Fly settings (Auto picked this)"))
+push("0 0 0 0 0 350") check("auto: nothing selected turns in place",near(P(),v(0,10,50),1e-6))
+reset() pick({part}) check("auto: panel follows the selection",text("Orbit settings (Auto picked this)"))
+push("0 0 0 0 0 350") check("auto: selection orbits it",P().X>1 and math.abs((P()-v(0,10,0)).Magnitude-50)<.01)
+reset() pick({folder}) push("0 0 0 0 0 350") check("auto: selecting something with no shape flies",near(P(),v(0,10,50),1e-6))
+reset() send("m 0 0 0 0 0 350") frames(10) sel={part} Selection.SelectionChanged:Fire() frames(20) check("auto: selecting mid-push keeps flying",near(P(),v(0,10,50),1e-6))
+send("m 0 0 0 0 0 0") frames(60) check("auto: switches once the puck rests",text("Orbit settings (Auto picked this)"))
+send("b 103 1") check("V1 goes back to Orbit",saved.mode=="orbit" and text("Orbit settings"))
 for _,o in created do if o.ClassName=="TextButton" then o.Activated:Fire() end end check("every panel button runs",true)
